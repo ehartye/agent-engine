@@ -12,7 +12,7 @@ traps live in agent-beeps and are **linked, not copied**, here:
 - [general] Phaser specifics (cue tables, music state machine, decode failures) stay in the
   `audio-directors` reference of `agent-phaser:phaser-audio`.
 
-If a fact here disagrees with those, they win; fix this page.
+If a fact here about lock, store or codec mechanics disagrees with those, they win; fix this page.
 
 Moved to their own file:
 
@@ -29,8 +29,12 @@ Moved to their own file:
 | Lock (`audio.lock.json`) | the app, committed | records per recipe the input hash and every output file's sha256; its diff is the changed assets only |
 | Store | one shared repo or directory | immutable tar per asset, named by input hash; CI fetches, never renders |
 | Catalog (`index.json`) | generated | regenerated deterministically from the sidecars; the app loads it to learn every cue, bed, loop length and layer |
-| Player | vendored (`beeps player export`) | decodes with Web Audio, unlocks on a gesture, plays cues, loops and adaptive layers |
+| Playback | engine's native audio system | loads baked audio assets and plain `index.json`, unlocks on a gesture, plays cues and loops |
 
+- [general] Primary handoff is baked audio assets plus plain `index.json` played through the engine's native audio
+  system. Reserve an independently versioned audio package only for games that genuinely need live synthesis or
+  adaptive-layer Web Audio playback (`memoryBudgetBytes`, bar-quantised crossfades, voice budgets); vendoring
+  `beeps player export` copies into target repositories is deprecated.
 - [general] Never hand-edit a built file: `beeps build` sees `output modified` and redoes it. Never render in CI on the normal
   path; see the CI reference for why renders cannot be repeated.
 
@@ -65,8 +69,9 @@ the source (Chromium 153 and Firefox 155; reported from one project, not reprodu
 Two MP3 traps: WebKit on Linux decoded the MP3 twin 2139 frames long (encoder padding untrimmed), and ffmpeg `+bitexact`
 dropped the LAME header so Firefox decoded loops 1610 frames long. All 57 shipped loops decoded with delta 0 in both
 browsers; also report the worst loop-wrap seam in dB (11.7 dB), judged on the shipped encode, because a loop that starts
-on a loud pulse by design reads higher in the source (21.3 dB) than after Opus. Re-vendor the player after a beeps
-upgrade (player 3 ends a loop at the catalog's `frames` and reports `W_LOOP_LENGTH`).
+on a loud pulse by design reads higher in the source (21.3 dB) than after Opus. End loops at the catalog's `frames`
+(and if using an independently versioned adaptive player package, verify its loop-length check such as `W_LOOP_LENGTH`
+when upgrading that dependency).
 
 Other engines: Unity, Godot and UEFN import WAV (`wav-master` target) and let the engine compress. UEFN keeps WAV
 masters, often on Git LFS, and still benefits from the lock.
@@ -78,13 +83,13 @@ At boot, before loading any audio:
 1. [general] Test Opus support with `canPlayType('audio/ogg; codecs="opus"')`. Treat `""` as no. Treat `"maybe"` and
    `"probably"` as unconfirmed: the probe is a hint, and it can misreport on some browsers.
 2. [general] For a confirmed answer, decode a tiny Opus clip with `decodeAudioData` and catch the rejection. That is the real
-   test, and it is what the player's `E_DECODE` reports. Embed the clip in the bundle (about 170 bytes) and
+   test (matching decode-error codes such as `E_DECODE`). Embed the clip in the bundle (about 170 bytes) and
    decode it on a throwaway `OfflineAudioContext`: no gesture and no network are needed, and the callback-only and
    `webkit`-prefixed forms are handled. Playwright's WebKit may have no `AudioContext` at all, so the decision has three
    outcomes: ok, cannot-decode and no-web-audio.
 3. [general] If unsupported, **show a notice and run silent**; do not crash and do not substitute a second format. In a
    pixel-only game the notice is drawn from the game's own bitmap font like every other message. The game must
-   stay playable without sound. Log one console warning and silence the player's per-file errors afterwards. Make the
+   stay playable without sound. Log one console warning and suppress per-file audio decode errors afterwards. Make the
    notice sticky, dismissed by a click, tap or key after a short wall-clock grace (about 1.5 s; frame-time timers
    stall on a slow software-GL machine and leave it undismissable), and mirror it in the live region.
 4. [general] Test it: a browser spec that runs WebKit on Linux and asserts the notice, and Chromium and Firefox specs that
@@ -92,7 +97,7 @@ At boot, before loading any audio:
 
 A suspended `AudioContext` until a user gesture is normal, not a failure. Unlock on the first `pointerdown`, `keydown`,
 `touchend` or `click`: Safari counts a finished touch or a click as the gesture, and a touch-only phone may never send
-a `pointerdown` that qualifies. Give the player a context factory that falls back to `webkitAudioContext`. Let the
+a `pointerdown` that qualifies. Use an `AudioContext` factory that falls back to `webkitAudioContext`. Let the
 decode spec run without booting the game (it needs only `fetch` and `AudioContext`), so a browser that cannot run the
 game still proves its decode.
 

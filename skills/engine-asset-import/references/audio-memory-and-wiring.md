@@ -17,13 +17,15 @@ Consequences:
 
 - [general] Decode a song when it is about to be needed and release it when it is not. Budget by decoded seconds times
   8 bytes per frame-channel pair (48,000 x 4 bytes x 2 channels = 384 KB per second).
-- [documented] Players before version 4 never evict: a decoded buffer stays until the page closes. Player 4 (agent-beeps 0.9.0
-  and later) evicts least-recently-used buffers that nothing holds, but only when the game passes `memoryBudgetBytes`; with no
-  budget it behaves as before. A buffer that is playing, scheduled, part of the current music or ambience, or still fading out is
-  never evicted, so the real peak can exceed the budget (`W_MEMORY_BUDGET`), and a buffer needed again soon after its eviction
-  reports `W_MEMORY_THRASH` (raise the budget or prefetch less). `prefetch(ids)`, `unload(id)`, `memory()` and
-  `layerLoading: 'state'` bound memory further (agent-beeps `runtime/player/loader.js` and its game-player reference). Read which
-  player a game vendored from the `PLAYER_VERSION` export of the exported player (`'3'` in 0.8.0, `'4'` from 0.9.0).
+- [general] With engine-native playback of baked audio and `index.json` (the primary handoff), the app owns buffer
+  lifetimes directly: decode a region's songs on entry and drop buffer references when leaving.
+- [documented] If a game genuinely needs live synthesis or adaptive-layer Web Audio playback (bar-quantised
+  crossfades, voice budgets, or managed LRU eviction), use an independently versioned audio package rather than
+  vendoring `beeps player export` copies into the target repo (vendored player copies are deprecated). In agent-beeps
+  0.9.0+ player semantics, LRU eviction of unheld decoded buffers runs only when `memoryBudgetBytes` is passed: active,
+  scheduled, current-music/ambience, or fading buffers are never evicted (so peak can exceed budget, reporting
+  `W_MEMORY_BUDGET`), quick re-decodes report `W_MEMORY_THRASH`, and `prefetch(ids)`, `unload(id)`, `memory()` and
+  `layerLoading: 'state'` bound memory further.
 - [general] An app with many songs still plans its set: load a region's songs on entry, and on a phone budget one adaptive
   song at a time. Plan this before adding the fifth or tenth song, not after a mobile tab is killed.
 - [general] Sfx are short and cheap; preload them.
@@ -32,7 +34,9 @@ Consequences:
 ## Wiring checklist
 
 1. [general] `beeps.build.json`, recipes, a committed lock, a store. Build once on the author's machine and push.
-2. [general] Vendor the player (`beeps player export`) and commit it; the catalog check in CI fails if it drifts.
+2. [general] Play baked audio assets and plain `index.json` through the engine's native audio system. Only add an
+   independently versioned audio package when live synthesis or adaptive-layer Web Audio playback is genuinely required;
+   do not vendor `beeps player export` copies into the target repository or fail CI on vendored-player drift.
 3. [general] Load `index.json`; every cue the game fires must exist in it (test this against the recipes, and against the
    catalog when built).
 4. [general] Gesture unlock, the Opus probe and notice, and decode-failure reporting.
@@ -42,5 +46,6 @@ Consequences:
    `AudioBufferSourceNode` start, the console is clean and first-load bytes stay in budget (for example 14 files,
    4 MB). Skip it when the audio folder is absent, and run the catalog tests with `REQUIRE_AUDIO=1` in CI so a
    missing render fails instead of skipping.
-5. [general] Decoded-memory budget and a release policy: set `memoryBudgetBytes` on player 4, or release songs yourself on an older player.
+5. [general] Decoded-memory budget and a release policy: release unused song buffers on scene or region transitions in
+   native playback, or configure `memoryBudgetBytes` when using an independently versioned adaptive Web Audio package.
 6. [general] CI from the template, fetching by lock, plus an advisory browser job.
