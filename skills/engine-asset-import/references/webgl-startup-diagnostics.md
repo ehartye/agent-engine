@@ -28,11 +28,15 @@ globalThis.__startupDiagnostics = {
 // Expose the actual application context as __gl when it exists. Do not create a replacement.
 ```
 
-- [general] Import the helper from the installed plugin and supply public, nonsecret labels and
-  URL paths for the exact files to compare. Include expected missing assets and favicon paths if
-  their status matters. Source paths are read but never written into receipts.
+- [general] Importing from `<plugin-root>` is strictly for ephemeral, ad-hoc agent-side diagnostics:
+  never commit `<plugin-root>` imports into target projects. If a target project wants permanent
+  startup capture, copy the standalone zero-dependency `startup-diagnostics.mjs` file into that
+  repository instead. Supply public, nonsecret labels and URL paths for the exact files to compare,
+  including expected missing assets and favicon paths if their status matters. Source paths are read
+  but never written into receipts.
 
 ```js
+// Ephemeral agent-side script only — never commit <plugin-root> imports to a target repo.
 import { chromium } from 'playwright';
 import { captureStartup } from '<plugin-root>/examples/web/startup-diagnostics.mjs';
 const result = await captureStartup({

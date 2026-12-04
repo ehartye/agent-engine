@@ -81,14 +81,13 @@ purpose, on the author's machine, then push. Never let CI regenerate everything 
   - [general] Promote a browser job to blocking only after 2 consecutive green runs with no retries, as a separate commit that can be reverted.
   The template `examples/web/ci/pages-audio.yml` (agent-phaser plugin) has these steps. For the harness side (condition waits instead of
   sleeps, GPU-only tests tagged and skipped), see the `verifying-on-a-gpu` reference of `agent-phaser:phaser-verification`.
-- [general] **Lock gate.** After any step that rewrites the lock, fail on `git diff --exit-code <lock>`: a developer forgot
-  to commit it, and the cache key would not match what was built.
-- [general] **Check before build.** A `--check` that renders nothing and lists stale assets with reasons is the cheap CI
-  test, and the pre-push test locally.
-  Fetching by lock proves the files match the lock, not that the lock matches the recipes, so a job that only fetches cannot
-  see a stale lock. Add the check: check out the generator at a pinned commit, `npm ci --ignore-scripts`, run `build --check`
-  (no browser, no encoder, about a second). Bump the pin together with the lock or it stops with `E_TOOLCHAIN`. Run the
-  catalog tests with `REQUIRE_AUDIO=1` so a missing render fails instead of skipping.
+- [general] **Lock gate.** After any local authoring step that rewrites the lock, verify with `git diff --exit-code <lock>`
+  so an updated lock is never left uncommitted.
+- [general] **Stale-recipe check stays local; CI verifies artifacts and lock.** Run generator `build --check` at
+  authoring-time or pre-push on the author's machine—never check out or commit-pin a generator repo in target CI.
+  Target CI stays generator-free: fetch by lock, verify every delivered file's sha256 and size against the committed
+  lock, and run catalog tests with `REQUIRE_AUDIO=1` so a missing delivered asset fails instead of skipping. Trade-off:
+  stale-recipe detection happens at pre-push/authoring-time, while CI guarantees delivered artifact and lock integrity.
 
 ## When the generator is sprites or meshes
 
